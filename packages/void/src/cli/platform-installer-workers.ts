@@ -753,8 +753,44 @@ export async function deployPlatformWorker(
       };
       writeFileSync(configPath, `${JSON.stringify(uploadConfig, null, 2)}\n`, { mode: 0o600 });
     }
+    // Cloudflare creates a Durable Object class only through a deploy, never a version
+    // upload, so that deploy is the activation: check the lineage before it runs.
+    const deploysNewClass =
+      options.workerExisted &&
+      options.provisionsDurableObject === true &&
+      Array.isArray(uploadConfig.migrations);
+    const knownDeploymentIds = new Set<string>();
+    const assertUnchangedBeforeActivation = async () => {
+      await options.onReadyForActivation?.();
+      await options.waitForPriorWorker?.();
+      if (!options.workerExisted) {
+        return;
+      }
+      const deployments = await readPlatformWorkerDeployments(
+        configPath,
+        accountId,
+        workerName,
+        readRunner,
+      );
+      if (
+        deployments[0]?.id !== previousDeploymentId ||
+        !deploymentRunsOnlyVersion(deployments[0], previousVersionId)
+      ) {
+        throw new Error(
+          `platform: Worker ${workerName} changed concurrently before activation; refusing to overwrite it.`,
+        );
+      }
+      // A stale read can return one of these at the head; it is not a newer deployment.
+      for (const deployment of deployments) {
+        knownDeploymentIds.add(deployment.id);
+      }
+    };
+    if (deploysNewClass) {
+      await options.onProvisionIntent?.();
+      await assertUnchangedBeforeActivation();
+    }
     const operation: CloudflareOperation = {
-      type: options.workerExisted ? 'versions.upload' : 'worker.deploy',
+      type: options.workerExisted && !deploysNewClass ? 'versions.upload' : 'worker.deploy',
       configPath,
       message: encodeCloudflareVersionMessage([], nextTriggers, uploadedContentHash ?? undefined),
     };
@@ -791,7 +827,7 @@ export async function deployPlatformWorker(
     }
     const uploadData = uploaded.data as { versionId?: unknown } | undefined;
     uploadedVersionId = typeof uploadData?.versionId === 'string' ? uploadData.versionId : null;
-    if (!options.workerExisted) {
+    if (!options.workerExisted || deploysNewClass) {
       activatedVersionId = uploadedVersionId;
     }
     if (!uploadedVersionId) {
@@ -800,29 +836,10 @@ export async function deployPlatformWorker(
       );
     }
     await options.onStaged(previousVersionId, uploadedVersionId, previousTriggers);
-    await options.onReadyForActivation?.();
-    await options.waitForPriorWorker?.();
-    // Deployments already listed before activation. A stale read can return
-    // one of these at the head; it is not evidence of a newer deployment.
-    const knownDeploymentIds = new Set<string>();
-    if (options.workerExisted) {
-      const deploymentsBeforeActivation = await readPlatformWorkerDeployments(
-        configPath,
-        accountId,
-        workerName,
-        readRunner,
-      );
-      if (
-        deploymentsBeforeActivation[0]?.id !== previousDeploymentId ||
-        !deploymentRunsOnlyVersion(deploymentsBeforeActivation[0], previousVersionId)
-      ) {
-        throw new Error(
-          `platform: Worker ${workerName} changed concurrently before activation; refusing to overwrite it.`,
-        );
-      }
-      for (const deployment of deploymentsBeforeActivation) {
-        knownDeploymentIds.add(deployment.id);
-      }
+    if (!deploysNewClass) {
+      await assertUnchangedBeforeActivation();
+    }
+    if (options.workerExisted && !deploysNewClass) {
       activatedVersionId = uploadedVersionId;
       const activated = await options.runner(
         {

@@ -72,6 +72,7 @@ export function platformWorkerDeployCallbacks(input: {
   PlatformWorkerDeploymentOptions,
   | 'readCloudflare'
   | 'onStaged'
+  | 'onProvisionIntent'
   | 'onTrafficPublished'
   | 'onUnsafeTraffic'
   | 'publishCustomDomains'
@@ -92,12 +93,30 @@ export function platformWorkerDeployCallbacks(input: {
     writeManifest,
     checkpoint,
   } = input;
+  const withSchedulerMigration = (manifest: PlatformInstallationManifest, completedAt: string) =>
+    input.provisionsDurableObject
+      ? recordInstallationStep(
+          manifest,
+          {
+            key: `worker-scheduler-migration:${generation}`,
+            resultHash: platformSchedulerMigrationClasses(input.provisionedClasses),
+            completedAt,
+          },
+          completedAt,
+        )
+      : manifest;
   return {
     readCloudflare: (path) => client.request(path),
+    onProvisionIntent: async () => {
+      await checkpoint(async () => {
+        const completedAt = now();
+        await writeManifest(withSchedulerMigration(readManifest(), completedAt));
+      });
+    },
     onStaged: async (previousVersionId, stagedVersionId, previousTriggers) => {
       await checkpoint(async () => {
         const completedAt = now();
-        let next = recordWorkerCutoverStage(
+        const next = recordWorkerCutoverStage(
           readManifest(),
           generation,
           key,
@@ -108,18 +127,7 @@ export function platformWorkerDeployCallbacks(input: {
           completedAt,
         );
         // Save roll-forward intent with the version id, before Cloudflare can activate it.
-        if (input.provisionsDurableObject) {
-          next = recordInstallationStep(
-            next,
-            {
-              key: `worker-scheduler-migration:${generation}`,
-              resultHash: platformSchedulerMigrationClasses(input.provisionedClasses),
-              completedAt,
-            },
-            completedAt,
-          );
-        }
-        await writeManifest(next);
+        await writeManifest(withSchedulerMigration(next, completedAt));
       });
     },
     onTrafficPublished: async () => {
