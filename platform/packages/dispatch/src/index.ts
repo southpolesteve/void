@@ -660,7 +660,13 @@ async function maybeServeWfpAssetFallback(opts: {
   timeoutMs?: number;
   deadline?: Readonly<{ startedAt: number; timeoutMs: number }>;
   fallbackPathname?: string;
-}): Promise<{ response: Response; failureKind?: FailureKind; pathname: string }> {
+}): Promise<{
+  response: Response;
+  failureKind?: FailureKind;
+  pathname: string;
+  /** The CF stub was confirmed, so the answer came from (or failed in) platform storage. */
+  storage?: true;
+}> {
   const startedAt = opts.deadline?.startedAt ?? Date.now();
   const timeoutMs = opts.deadline?.timeoutMs ?? opts.timeoutMs ?? 10_000;
   if (isEventStreamResponse(opts.response)) {
@@ -703,6 +709,7 @@ async function maybeServeWfpAssetFallback(opts: {
         response: staticAssetFailureResponse(PLATFORM_STATIC_ASSET_TIMEOUT),
         failureKind: PLATFORM_STATIC_ASSET_TIMEOUT,
         pathname: opts.pathname,
+        storage: true,
       };
     }
     if (error instanceof StaticAssetReadError) {
@@ -710,6 +717,7 @@ async function maybeServeWfpAssetFallback(opts: {
         response: staticAssetFailureResponse(PLATFORM_STATIC_ASSET_ERROR),
         failureKind: PLATFORM_STATIC_ASSET_ERROR,
         pathname: opts.pathname,
+        storage: true,
       };
     }
     throw error;
@@ -728,10 +736,11 @@ async function maybeServeWfpAssetFallback(opts: {
       response: staticAssetFailureResponse(PLATFORM_STATIC_ASSET_MISSING),
       failureKind: PLATFORM_STATIC_ASSET_MISSING,
       pathname: opts.pathname,
+      storage: true,
     };
   }
   logWfpAssetFallback(opts.routing, fallback.pathname, opts.userAgent);
-  return fallback;
+  return { ...fallback, storage: true };
 }
 
 /**
@@ -1334,6 +1343,9 @@ const dispatcher = {
             deadline: { startedAt: wfpAssetStartedAt, timeoutMs },
           });
           response = fallbackResult.response;
+          if (fallbackResult.storage) {
+            cacheStatus = 'storage';
+          }
           const failureKind = fallbackResult.failureKind;
           if (!failureKind && isHashedAssetMiss(response)) {
             const recent = await serveRecentDeploymentAsset(env, routing, pathname, timeoutMs);
@@ -1614,6 +1626,9 @@ const dispatcher = {
             });
             workerResponse = assetFallbackResult.response;
             workerResponseFailureKind = assetFallbackResult.failureKind;
+            if (assetFallbackResult.storage) {
+              cacheStatus = 'storage';
+            }
             isWorkerEventStream = isEventStreamResponse(workerResponse);
           }
           if (!isWorkerEventStream) {
@@ -1653,6 +1668,9 @@ const dispatcher = {
                 });
                 workerResponse = assetFallbackResult.response;
                 workerResponseFailureKind = assetFallbackResult.failureKind;
+                if (assetFallbackResult.storage) {
+                  cacheStatus = 'storage';
+                }
                 isWorkerEventStream = isEventStreamResponse(workerResponse);
               }
             }
@@ -2021,6 +2039,9 @@ const dispatcher = {
         });
         response = assetFallbackResult.response;
         responseFailureKind = assetFallbackResult.failureKind;
+        if (assetFallbackResult.storage) {
+          cacheStatus = 'storage';
+        }
         isEventStream = isEventStreamResponse(response);
       }
 
@@ -2112,6 +2133,9 @@ const dispatcher = {
             });
             response = assetFallbackResult.response;
             responseFailureKind = assetFallbackResult.failureKind;
+            if (assetFallbackResult.storage) {
+              cacheStatus = 'storage';
+            }
             isEventStream = isEventStreamResponse(response);
           }
         }
