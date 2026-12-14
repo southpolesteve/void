@@ -37,7 +37,7 @@ import {
   platformLoginConnections,
   platformLoginRevisions,
   operatorEvents,
-  projectAccessEvents,
+  projectAuditEvents,
   projectCleanupJobs,
   projectInvitations,
   projectMembers,
@@ -2675,7 +2675,7 @@ describe('GET /admin/projects/:id', () => {
     expect(
       (await env.db.select().from(projects).where(eq(projects.id, project.id)))[0]?.user_id,
     ).toBe(owner.id);
-    const adminAccessEvents = (await env.db.select().from(projectAccessEvents)).filter((event) =>
+    const adminAccessEvents = (await env.db.select().from(projectAuditEvents)).filter((event) =>
       ['member_added', 'role_changed', 'member_removed'].includes(event.action),
     );
     expect(adminAccessEvents).toHaveLength(3);
@@ -2723,7 +2723,7 @@ describe('GET /admin/projects/:id', () => {
       user_id: teammate.id,
       role: 'collaborator',
     });
-    expect((await env.db.select().from(projectAccessEvents)).map((event) => event.action)).toEqual(
+    expect((await env.db.select().from(projectAuditEvents)).map((event) => event.action)).toEqual(
       expect.arrayContaining(['invited', 'invitation_revoked', 'member_added']),
     );
     await expect(
