@@ -25,6 +25,8 @@ import { dashboardHandler, adminSystem } from './admin/routes/system.tsx';
 import adminUsers from './admin/routes/users.tsx';
 import adminZeroTrust from './admin/routes/zero-trust.tsx';
 import { sweepAiLogging } from './ai-logging-sweep.ts';
+import { isSelfHostedPlatform, readInsightsCapacity } from './analytics/insights/capacity.ts';
+import { InsightsScheduler, pokeInsightsScheduler } from './analytics/insights/scheduler.ts';
 import { pendingAuthenticationSetup } from './auth/bootstrap.ts';
 import { readAuthSettings, readEnabledLoginConnections } from './auth/configuration.ts';
 import { purgeExpiredOAuthRequests } from './auth/oauth.ts';
@@ -858,6 +860,11 @@ async function runScheduledMaintenance(
     );
   }
 
+  // Insights: hand the scheduler its capacity and re-arm a killed alarm.
+  await readInsightsCapacity(db, isSelfHostedPlatform(env))
+    .then(async (capacity) => pokeInsightsScheduler(env, capacity))
+    .catch((error: unknown) => console.error('[scheduled] Insights scheduler poke failed:', error));
+
   if (capabilities.sandbox) {
     await retrySandboxControllerCleanup(db, env).catch((error: unknown) =>
       console.error('[scheduled] Sandbox controller cleanup failed:', error),
@@ -1264,6 +1271,7 @@ export {
   ManagedWorkflowControl,
   SecurityScanControl,
   SecurityScanScheduler,
+  InsightsScheduler,
   BuildScheduler,
   BuildManager,
   BuildManagerLarge,

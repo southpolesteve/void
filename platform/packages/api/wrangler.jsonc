@@ -102,6 +102,10 @@
         "name": "SECURITY_SCAN_SCHEDULER",
         "class_name": "SecurityScanScheduler",
       },
+      {
+        "name": "INSIGHTS_SCHEDULER",
+        "class_name": "InsightsScheduler",
+      },
     ],
   },
   "migrations": [
@@ -133,6 +137,11 @@
       // Named tag shared with self-hosted installs, where it follows v4.
       "tag": "security-audits-v1",
       "new_sqlite_classes": ["SecurityScanScheduler"],
+    },
+    {
+      // Named tag shared with self-hosted installs (design doc 0101).
+      "tag": "insights-v1",
+      "new_sqlite_classes": ["InsightsScheduler"],
     },
   ],
   "containers": [
@@ -307,6 +316,10 @@
             "name": "SECURITY_SCAN_SCHEDULER",
             "class_name": "SecurityScanScheduler",
           },
+          {
+            "name": "INSIGHTS_SCHEDULER",
+            "class_name": "InsightsScheduler",
+          },
         ],
       },
       "containers": [
@@ -466,6 +479,10 @@
           {
             "name": "SECURITY_SCAN_SCHEDULER",
             "class_name": "SecurityScanScheduler",
+          },
+          {
+            "name": "INSIGHTS_SCHEDULER",
+            "class_name": "InsightsScheduler",
           },
         ],
       },

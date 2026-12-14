@@ -49,6 +49,8 @@ export type PlatformRuntimeManifest = Readonly<{
   storageLocationHint?: 1;
   /** The runtime ships the `SecurityScanScheduler` class and reads `capabilities.securityAudits`. */
   securityAudits?: 1;
+  /** The runtime ships the `InsightsScheduler` class (design doc 0101). */
+  insights?: 1;
   /** The proxy meters the `Images` entrypoint and the API counts its usage. */
   images?: 1;
   /** Durable deployment Queue payload and PostgreSQL operation journal contract. */
@@ -132,6 +134,9 @@ export function parsePlatformRuntimeManifest(value: unknown): PlatformRuntimeMan
   }
   if (root.securityAudits !== undefined && root.securityAudits !== 1) {
     throw new Error('Unsupported security audits protocol.');
+  }
+  if (root.insights !== undefined && root.insights !== 1) {
+    throw new Error('Unsupported Insights protocol.');
   }
   if (root.images !== undefined && root.images !== 1) {
     throw new Error('Unsupported Cloudflare Images protocol.');
@@ -260,6 +265,7 @@ export function parsePlatformRuntimeManifest(value: unknown): PlatformRuntimeMan
     ...(root.storageLocationHint === 1 ? { storageLocationHint: 1 as const } : {}),
     ...(root.runtimeLogs === 1 ? { runtimeLogs: 1 as const } : {}),
     ...(root.securityAudits === 1 ? { securityAudits: 1 as const } : {}),
+    ...(root.insights === 1 ? { insights: 1 as const } : {}),
     ...(root.images === 1 ? { images: 1 as const } : {}),
     ...(root.deploymentExecution === 1 ? { deploymentExecution: 1 as const } : {}),
     ...(assets ? { assets } : {}),

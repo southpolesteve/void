@@ -43,6 +43,15 @@ export function platformWorkerAction(
   return action;
 }
 
+/**
+ * The `resultHash` of a `worker-scheduler-migration:<generation>` step: the
+ * provisioned class names, comma separated. Steps from before Insights hold
+ * `SecurityScanScheduler` alone, which reads the same way.
+ */
+export function platformSchedulerMigrationClasses(classes?: ReadonlyArray<string>): string {
+  return classes && classes.length > 0 ? classes.join(',') : 'SecurityScanScheduler';
+}
+
 /** Deploy callbacks shared by the upload and enable phases for one platform Worker. */
 export function platformWorkerDeployCallbacks(input: {
   readonly client: InstallerClient;
@@ -53,6 +62,8 @@ export function platformWorkerDeployCallbacks(input: {
   readonly action: PlatformInstallPlanAction;
   readonly generation: number;
   readonly provisionsDurableObject?: boolean;
+  /** The classes the maintenance version provisions, recorded with the roll-forward step. */
+  readonly provisionedClasses?: ReadonlyArray<string>;
   readonly now: () => string;
   readonly readManifest: () => PlatformInstallationManifest;
   readonly writeManifest: (manifest: PlatformInstallationManifest) => Promise<void>;
@@ -102,7 +113,7 @@ export function platformWorkerDeployCallbacks(input: {
             next,
             {
               key: `worker-scheduler-migration:${generation}`,
-              resultHash: 'SecurityScanScheduler',
+              resultHash: platformSchedulerMigrationClasses(input.provisionedClasses),
               completedAt,
             },
             completedAt,
@@ -159,6 +170,7 @@ export async function uploadInstallationWorkers(input: {
   readonly dependencies: PlatformInstallerDependencies;
   readonly requiresStagedCommit: boolean;
   readonly provisionsDurableObject?: boolean;
+  readonly provisionedClasses?: ReadonlyArray<string>;
   readonly recoveringUnsafeTraffic: boolean;
   readonly workerActions: ReadonlyArray<PlatformInstallPlanAction>;
   readonly workerKeys: ReadonlyArray<PlatformWorkerKey>;
@@ -335,6 +347,7 @@ export async function uploadInstallationWorkers(input: {
             action,
             generation: workerCutoverGeneration,
             provisionsDurableObject: input.provisionsDurableObject,
+            provisionedClasses: input.provisionedClasses,
             now,
             readManifest: () => state.manifest,
             writeManifest,
