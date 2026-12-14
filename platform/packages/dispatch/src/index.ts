@@ -29,6 +29,7 @@ import type { RoutingEntry } from '@voidcloud/api/routing-records';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { projectAccessVerifier } from './access.ts';
 import { readAnalyticsSetting } from './analytics-setting.ts';
+import { contentClass } from './content-class.ts';
 import type { Env } from './env.ts';
 import { createErrorResponse, createMaintenanceResponse } from './error-page.ts';
 import { applyHeaderRules } from './headers.ts';
@@ -59,8 +60,14 @@ import {
 } from './isr.ts';
 import { createLimitResponse } from './limit-response.ts';
 import { recordPlatformLog, recordRequest, sendUsageEvent } from './metering.ts';
+import type { CacheStatus } from './metering.ts';
 import type { FailureKind, RequestType } from './metering.ts';
-import { classifyPageView, isHtmlResponse } from './page-view.ts';
+import {
+  classifyPageView,
+  isHtmlResponse,
+  parseRequestUserAgent,
+  requestLabels,
+} from './page-view.ts';
 import type { PageView } from './page-view.ts';
 import { PLATFORM_DISABLED_KEY, PLATFORM_DISABLED_VALUE } from './platform-lifecycle.ts';
 import { applicationEdgeCache, resolveProjectHostname } from './project-hostname.ts';
@@ -970,11 +977,16 @@ const dispatcher = {
     let sharedIsrEntry: SharedIsrEntry | undefined;
     let requestType: RequestType =
       request.headers.get('upgrade')?.toLowerCase() === 'websocket' ? 'websocket' : 'static';
+    // Set next to `requestType` in the cache branches below; see `CacheStatus`.
+    let cacheStatus: CacheStatus = 'unknown';
+    const preview = previewRoute || routing.privatePreview === true;
 
     const meter = (response: Response, failureKind?: FailureKind) => {
       const responseBytes = isEventStreamResponse(response)
         ? 0
         : Number(response.headers.get('content-length') ?? 0);
+      // One UA parse per row: the labels go on every row, the view reuses it.
+      const ua = parseRequestUserAgent(viewRequest);
       const usage = {
         projectId: routing.projectId,
         type: requestType,
@@ -987,6 +999,11 @@ const dispatcher = {
         userAgent: viewRequest.headers.get('User-Agent'),
         path: viewPathname,
         host: url.hostname,
+        labels: requestLabels(viewRequest, ua),
+        deployId: routing.version ?? '',
+        contentClass: contentClass(viewPathname, response.headers.get('content-type')),
+        cacheStatus,
+        preview,
       };
       // Exactly one row per request: billing sums every row. A page view only
       // adds fields to that row, and any failure here falls back to the plain row.
@@ -997,6 +1014,7 @@ const dispatcher = {
           view = classifyPageView(viewRequest, response, viewPathname, routing, {
             previewRoute,
             host: url.hostname,
+            ua,
           });
         } catch (error) {
           console.error('[analytics] page-view classification failed', error);
@@ -1187,6 +1205,7 @@ const dispatcher = {
           // Dispatch once cached the not-found HTML shell under asset URLs.
           !isHashedAssetMiss(cached)
         ) {
+          cacheStatus = 'hit';
           if (!routing.staticDeploymentId) {
             const repairResult = await maybeServeWfpAssetFallback({
               env,
@@ -1197,6 +1216,7 @@ const dispatcher = {
               timeoutMs,
             });
             if (repairResult.response !== cached) {
+              cacheStatus = 'storage';
               if (isStaticCacheResponseEligible(repairResult.response)) {
                 const repaired = new Response(repairResult.response.body, repairResult.response);
                 repaired.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
@@ -1218,6 +1238,7 @@ const dispatcher = {
         }
         // Cache miss — fetch from KV/R2 for static deployments, or invoke worker
         if (routing.staticDeploymentId) {
+          cacheStatus = 'storage';
           const staticAssetStartedAt = Date.now();
           let assetManifest: Record<string, string> | null;
           try {
@@ -1292,6 +1313,7 @@ const dispatcher = {
           }
           return finalizeAsset(response);
         }
+        cacheStatus = 'miss';
         try {
           const worker = getWorker(env, routing);
           const wfpAssetStartedAt = Date.now();
@@ -1319,6 +1341,7 @@ const dispatcher = {
               // Never cache a miss as the asset: a 200 here is the HTML shell.
               return finalizeAsset(response);
             }
+            cacheStatus = 'storage';
             response = recent;
           }
           if (isStaticCacheResponseEligible(response)) {
@@ -1364,6 +1387,10 @@ const dispatcher = {
       // never read the shared ISR entry (a full body for a partial request) nor
       // write it (a truncated 206 that a later full request would then be served),
       // so bail out of the ISR ladder entirely before any cache read or write.
+      if (isrTtl > 0 && request.method === 'GET') {
+        // Reset below when the request takes the cache ladder.
+        cacheStatus = 'bypass';
+      }
       if (
         isrTtl > 0 &&
         request.method === 'GET' &&
@@ -1374,6 +1401,8 @@ const dispatcher = {
         !shouldBypassIsr(request)
       ) {
         const isPagesRequest = request.headers.has('X-VoidPages');
+        // A Pages JSON miss falls through to the Worker below and stays a miss.
+        cacheStatus = 'miss';
         const isrDeploymentId = routing.version ?? 'legacy';
         const cache = applicationEdgeCache;
         const isrOriginalUrlVariant = buildFallbackOriginalUrlVariant(
@@ -1431,6 +1460,7 @@ const dispatcher = {
             )
           ) {
             requestType = 'isr';
+            cacheStatus = 'hit';
             return meter(clientRevalidateResponse(jsonEntry));
           }
           // Miss — fall through to general dispatch (worker returns JSON for X-VoidPages)
@@ -1444,6 +1474,7 @@ const dispatcher = {
           const edgeCached = await cache.match(cacheKey);
           if (edgeCached && hasCurrentSharedCachePolicy(edgeCached)) {
             requestType = 'isr';
+            cacheStatus = 'hit';
             const repairResult = await maybeServeWfpAssetFallback({
               env,
               routing,
@@ -1454,6 +1485,7 @@ const dispatcher = {
               fallbackPathname: resolveCachedWfpFallbackPathname(pathname, routing, url.hostname),
             });
             if (repairResult.response !== edgeCached) {
+              cacheStatus = 'storage';
               ctx.waitUntil(purgePoisonedIsrEntry());
               return meter(
                 repairResult.response.ok
@@ -1479,6 +1511,7 @@ const dispatcher = {
           );
           if (cached) {
             const stale = isStale(cached);
+            cacheStatus = stale ? 'stale' : 'storage';
             const cacheResponse = isrCacheResponse(cached, stale);
             const repairResult = await maybeServeWfpAssetFallback({
               env,
@@ -1492,6 +1525,7 @@ const dispatcher = {
             if (repairResult.response !== cacheResponse) {
               ctx.waitUntil(purgePoisonedIsrEntry());
               requestType = 'isr';
+              cacheStatus = 'storage';
               return meter(
                 repairResult.response.ok
                   ? clientRevalidateResponse(repairResult.response)
@@ -1753,6 +1787,7 @@ const dispatcher = {
       const cached = await staticCache.match(candidateCacheKey);
       if (cached && isCurrentStaticCacheResponse(cached)) {
         requestType = 'static';
+        cacheStatus = 'hit';
         if (!routing.staticDeploymentId) {
           const repairResult = await maybeServeWfpAssetFallback({
             env,
@@ -1764,6 +1799,7 @@ const dispatcher = {
             fallbackPathname: resolveCachedWfpFallbackPathname(pathname, routing, url.hostname),
           });
           if (repairResult.response !== cached) {
+            cacheStatus = 'storage';
             if (isStaticCacheResponseEligible(repairResult.response)) {
               const finalRes = applyHeaderRules(
                 repairResult.response,
@@ -1799,6 +1835,7 @@ const dispatcher = {
 
     // KV/R2-backed static serving — no WfP worker needed
     if (routing.staticDeploymentId) {
+      cacheStatus = 'storage';
       const staticAssetStartedAt = Date.now();
       let assetManifest: Record<string, string> | null;
       let routedAssetTimeoutMs: number;
@@ -1937,6 +1974,10 @@ const dispatcher = {
     }
 
     // Dispatch to user worker — CF handles static assets transparently
+    if (cacheStatus === 'unknown') {
+      // A static-cache candidate that missed is stored from this answer.
+      cacheStatus = staticCacheKey ? 'miss' : 'dynamic';
+    }
     const worker = getWorker(env, routing);
     try {
       let dispatchReq = workerRequest;
@@ -1995,6 +2036,7 @@ const dispatcher = {
       if (recoverableMiss) {
         const recent = await serveRecentDeploymentAsset(env, routing, pathname, timeoutMs);
         if (recent) {
+          cacheStatus = 'storage';
           const asset = applyHeaderRules(recent, pathname, routing.headerRules);
           if (workerFirst) {
             // Preserve middleware headers, including cookies, but describe the recovered bytes.
