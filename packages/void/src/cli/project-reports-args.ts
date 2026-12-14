@@ -1,6 +1,7 @@
 /** Arguments of `void project reports …` (custom Tier 2 reports on a Void platform). */
-import { REPORT_TIERS } from './reports-api-types.ts';
-import type { ReportTier } from './reports-api-types.ts';
+import { parseSecurityDigits } from '@void/platform/security-policy';
+import { INSIGHT_TIERS } from './analytics-api-types.ts';
+import type { InsightTier } from './analytics-api-types.ts';
 
 export type ProjectReportsArgs = {
   subcommand: 'reports';
@@ -10,12 +11,18 @@ export type ProjectReportsArgs = {
   | { action: '' | 'list' }
   | { action: 'show' | 'submit' | 'pause' | 'resume'; name: string }
   | { action: 'delete'; name: string; yes: boolean }
-  | { action: 'create'; name: string; file: string; tier: ReportTier | null; window: string | null }
+  | {
+      action: 'create';
+      name: string;
+      file: string;
+      tier: InsightTier | null;
+      window: string | null;
+    }
   | {
       action: 'edit';
       name: string;
       file: string | null;
-      tier: ReportTier | null;
+      tier: InsightTier | null;
       window: string | null;
       rename: string | null;
     }
@@ -48,35 +55,23 @@ const ACTIONS = new Map<string, { named: boolean; flags: ReadonlyArray<string> }
   ['export', { named: true, flags: ['--format', '--out', '--run'] }],
 ]);
 
-const VALUE_FLAGS = new Set([
-  '--project',
-  '--file',
-  '--tier',
-  '--window',
-  '--rename',
-  '--format',
-  '--out',
-  '--run',
-]);
-const BOOLEAN_FLAGS = new Set(['--json', '--yes']);
+const VALUE_FLAGS = new Set(
+  '--project --file --tier --window --rename --format --out --run'.split(' '),
+);
 
-/** A window like `30m`, `24h` or `7d`: digits without a leading zero, then m, h or d. */
-export function isReportWindow(value: string): boolean {
+/** A window like `30m`, `24h` or `7d`: up to 5 digits without a leading zero, then m, h or d. */
+function isReportWindow(value: string): boolean {
   const unit = value.at(-1);
   const digits = value.slice(0, -1);
-  if (digits === '' || digits.length > 5 || digits.startsWith('0')) {
-    return false;
-  }
-  for (const char of digits) {
-    if (char < '0' || char > '9') {
-      return false;
-    }
-  }
-  return unit === 'm' || unit === 'h' || unit === 'd';
+  return (
+    (unit === 'm' || unit === 'h' || unit === 'd') &&
+    !digits.startsWith('0') &&
+    parseSecurityDigits(digits, 5) !== null
+  );
 }
 
 /** Report names as the platform accepts them: 1-64 of letters, digits, `-`, `_`, `.`. */
-export function isReportName(value: string): boolean {
+function isReportName(value: string): boolean {
   if (value.length < 1 || value.length > 64) {
     return false;
   }
@@ -91,27 +86,27 @@ export function isReportName(value: string): boolean {
   return true;
 }
 
-function isTier(value: string): value is ReportTier {
-  return (REPORT_TIERS as ReadonlyArray<string>).includes(value);
+function isTier(value: string): value is InsightTier {
+  return (INSIGHT_TIERS as ReadonlyArray<string>).includes(value);
 }
 
 export function parseReportsArgs(rest: Array<string>): ProjectReportsArgs {
-  const [first = '', ...args] = rest;
-  const action = first === '' ? '' : first;
-  const spec = action === '' ? { named: false, flags: [] } : ACTIONS.get(action);
+  const [action = '', ...args] = rest;
+  const spec = ACTIONS.get(action || 'list');
   if (!spec) {
     throw new Error(USAGE);
   }
+  const allowed = new Set(['--project', '--json', ...spec.flags]);
+  // Boolean flags are stored with an empty value.
   const values = new Map<string, string>();
-  const booleans = new Set<string>();
   const positional: Array<string> = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (VALUE_FLAGS.has(arg)) {
-      if (arg !== '--project' && !spec.flags.includes(arg)) {
+    if (VALUE_FLAGS.has(arg) || arg === '--json' || arg === '--yes') {
+      if (!allowed.has(arg)) {
         throw new Error(`project: ${arg} is not used with reports ${action || 'list'}.`);
       }
-      const value = args[++index];
+      const value = VALUE_FLAGS.has(arg) ? args[++index] : '';
       if (value === undefined || value.startsWith('--')) {
         throw new Error(`project: ${arg} requires a value.`);
       }
@@ -119,14 +114,6 @@ export function parseReportsArgs(rest: Array<string>): ProjectReportsArgs {
         throw new Error(`project: Duplicate flag '${arg}'.`);
       }
       values.set(arg, value);
-    } else if (BOOLEAN_FLAGS.has(arg)) {
-      if (arg !== '--json' && !spec.flags.includes(arg)) {
-        throw new Error(`project: ${arg} is not used with reports ${action || 'list'}.`);
-      }
-      if (booleans.has(arg)) {
-        throw new Error(`project: Duplicate flag '${arg}'.`);
-      }
-      booleans.add(arg);
     } else if (arg.startsWith('-')) {
       throw new Error(`project: Unknown flag '${arg}'.`);
     } else {
@@ -134,7 +121,7 @@ export function parseReportsArgs(rest: Array<string>): ProjectReportsArgs {
     }
   }
   const projectSlug = values.get('--project') ?? '';
-  const json = booleans.has('--json');
+  const json = values.has('--json');
   if (positional.length > (spec.named ? 1 : 0)) {
     throw new Error(`project: Unexpected argument '${positional.at(-1)}'.`);
   }
@@ -153,11 +140,14 @@ export function parseReportsArgs(rest: Array<string>): ProjectReportsArgs {
   if (window !== null && !isReportWindow(window)) {
     throw new Error('project: --window must look like 1h, 24h, 7d or 90d.');
   }
-  const tierText = values.get('--tier') ?? null;
-  if (tierText !== null && !isTier(tierText)) {
-    throw new Error(`project: --tier must be one of ${REPORT_TIERS.join(', ')}.`);
+  const tier = values.get('--tier') ?? null;
+  if (tier !== null && !isTier(tier)) {
+    throw new Error(`project: --tier must be one of ${INSIGHT_TIERS.join(', ')}.`);
   }
-  const tier = tierText;
+  const file = values.get('--file') ?? '';
+  if ((action === 'create' || action === 'check') && file === '') {
+    throw new Error(`project: reports ${action} needs --file <query.sql>.`);
+  }
   const base = { subcommand: 'reports' as const, projectSlug, json };
 
   switch (action) {
@@ -170,32 +160,22 @@ export function parseReportsArgs(rest: Array<string>): ProjectReportsArgs {
     case 'resume':
       return { ...base, action, name };
     case 'delete':
-      return { ...base, action, name, yes: booleans.has('--yes') };
-    case 'create': {
-      const file = values.get('--file');
-      if (!file) {
-        throw new Error('project: reports create needs --file <query.sql>.');
-      }
+      return { ...base, action, name, yes: values.has('--yes') };
+    case 'create':
       return { ...base, action, name, file, tier, window };
-    }
     case 'edit': {
       const rename = values.get('--rename') ?? null;
       if (rename !== null && !isReportName(rename)) {
         throw new Error(`project: '${rename}' is not a report name.`);
       }
-      const file = values.get('--file') ?? null;
-      if (file === null && tier === null && window === null && rename === null) {
+      const editFile = values.get('--file') ?? null;
+      if (editFile === null && tier === null && window === null && rename === null) {
         throw new Error('project: reports edit needs --file, --tier, --window or --rename.');
       }
-      return { ...base, action, name, file, tier, window, rename };
+      return { ...base, action, name, file: editFile, tier, window, rename };
     }
-    case 'check': {
-      const file = values.get('--file');
-      if (!file) {
-        throw new Error('project: reports check needs --file <query.sql>.');
-      }
+    case 'check':
       return { ...base, action, file, window };
-    }
     case 'preview':
       return { ...base, action, name, window };
     default: {
