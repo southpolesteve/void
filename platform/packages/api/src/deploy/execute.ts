@@ -7,6 +7,7 @@ import {
 } from '@void/deploy-core';
 import { and, eq, sql as drizzleSql } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { requestInsightsDeployBoost } from '../analytics/insights/boost.ts';
 import { paginatedR2Delete } from '../assets.ts';
 import type { AssetManifestEntry } from '../assets.ts';
 import { verifyOAuthDeployment, OAuthError } from '../auth/oauth.ts';
@@ -1284,6 +1285,9 @@ export async function handleManifestOnlyDeploy(context: Context<ApiEnv>): Promis
   // The admission committed: finish a scan of a cutover it promoted to live.
   await finishSecurityScanEnqueue(context.env, context.get('db'), recoveredSecurityScan);
   await recheckPublicRequestBestEffort(context.env, context.get('db'), projectId, 'a deploy');
+  if (recoveredDeploymentId) {
+    await requestInsightsDeployBoost(context.env, context.get('db'), projectId);
+  }
   // Delete only input this request staged itself. A CLI upload's prefix can
   // belong to the operation a retried request matched; its operation or the
   // stale-input sweep removes it.
