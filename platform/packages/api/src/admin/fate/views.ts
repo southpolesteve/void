@@ -23,6 +23,7 @@ import type {
   AdminEmailProject,
   AdminZeroTrust,
   AdminSecurity,
+  AdminInsights,
   AdminBuildLogs,
   AdminDeploymentLogs,
 } from './server.ts';
@@ -143,6 +144,7 @@ export const ProjectDetailView = view<AdminProjectDetail>()({
   builds: true,
   zeroTrust: true,
   security: true,
+  insights: true,
   aiLogging: true,
   cfAccountId: true,
   deployUrl: true,
@@ -340,6 +342,24 @@ export const securityRequest = (path: string) =>
     security: { view: SecurityView, args: { path } },
   }) as const;
 
+export const InsightsView = view<AdminInsights>()({
+  id: true,
+  section: true,
+  selfHosted: true,
+  now: true,
+  tz: true,
+  bound: true,
+  status: true,
+  capacity: true,
+  queue: true,
+  active: true,
+});
+
+export const insightsRequest = (path: string) =>
+  ({
+    insights: { view: InsightsView, args: { path } },
+  }) as const;
+
 export const zeroTrustRequest = (path: string) =>
   ({
     zeroTrust: { view: ZeroTrustView, args: { path } },
@@ -351,6 +371,7 @@ export const PlansView = view<AdminPlans>()({
   accounts: true,
   aiLogging: true,
   securityCaps: true,
+  insightsCaps: true,
   securityAudits: true,
   images: true,
   selectedPlanId: true,

@@ -34,6 +34,7 @@ import { getPlatformApiUrl, platformConnectCommand } from '../../platform-identi
 import { projectUrl, projectWithUrl } from '../../project-url.ts';
 import { invitations, platformLoginTests } from '../../schema.ts';
 import type { DeployManifest } from '../../types.ts';
+import { loadPlanInsightsCaps, loadProjectInsights } from '../insights-data.ts';
 import { loadProjectGate, loadProjectSecurity, loadPublicGateOn } from '../security-data.ts';
 
 type AdminContext = Context<ApiEnv>;
@@ -212,9 +213,10 @@ export async function loadProjectDetailPage(context: AdminContext, path: string)
     getPendingProjectInvitations(db, id),
     loadProjectZeroTrust(db, id),
   ]);
-  const [gate, security] = await Promise.all([
+  const [gate, security, insights] = await Promise.all([
     loadProjectGate(context, detail.project),
     loadProjectSecurity(context, detail.project),
+    loadProjectInsights(db, context.env, detail.project),
   ]);
   return {
     id: path,
@@ -233,6 +235,7 @@ export async function loadProjectDetailPage(context: AdminContext, path: string)
     })),
     zeroTrust: { ...zeroTrust, gate },
     security,
+    insights,
     cfAccountId: context.env.CF_ACCOUNT_ID,
     deployUrl: projectUrl(detail.project, context.env),
     tz: requestTimezone(context),
@@ -528,5 +531,19 @@ export async function loadPlansPage(context: AdminContext, path: string) {
   if (selectedPlanId && !data.catalog.plans.some((plan) => plan.id === selectedPlanId)) {
     throw new OperatorError(404, 'Plan not found.');
   }
-  return { id: path, ...data, aiLogging, securityCaps, securityAudits, images, selectedPlanId };
+  const insightsCaps = await loadPlanInsightsCaps(
+    context.get('db'),
+    context.env,
+    data.catalog.plans.map((plan) => plan.id),
+  );
+  return {
+    id: path,
+    ...data,
+    aiLogging,
+    securityCaps,
+    insightsCaps,
+    securityAudits,
+    images,
+    selectedPlanId,
+  };
 }
