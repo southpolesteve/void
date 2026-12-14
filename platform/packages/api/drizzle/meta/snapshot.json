@@ -1,6 +1,6 @@
 {
-  "id": "888ef0c3-58c1-4bde-8ceb-d9bd3a515668",
-  "prevId": "d97e110e-1d11-4b09-bea3-6ba821c2b768",
+  "id": "4654ed4f-486e-4aa7-88a8-28ff01bcc8dd",
+  "prevId": "888ef0c3-58c1-4bde-8ceb-d9bd3a515668",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4018,6 +4018,114 @@
         "project_ai_logging_mode": {
           "name": "project_ai_logging_mode",
           "value": "\"project_ai_logging\".\"mode\" IN ('off', 'metadata', 'full')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.project_audit_events": {
+      "name": "project_audit_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_slug": {
+          "name": "project_slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_kind": {
+          "name": "actor_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_role": {
+          "name": "actor_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_user_id": {
+          "name": "subject_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_project_audit_events_project_created": {
+          "name": "idx_project_audit_events_project_created",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_audit_events_actor_kind_check": {
+          "name": "project_audit_events_actor_kind_check",
+          "value": "\"project_audit_events\".\"actor_kind\" IN ('user', 'installation_admin', 'system')"
         }
       },
       "isRLSEnabled": false
