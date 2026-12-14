@@ -53,6 +53,8 @@ export type PlatformRuntimeManifest = Readonly<{
   insights?: 1;
   /** The proxy meters the `Images` entrypoint and the API counts its usage. */
   images?: 1;
+  /** The tail Worker serves the outbound network policy (`network.outbound`). */
+  outboundPolicy?: 1;
   /** Durable deployment Queue payload and PostgreSQL operation journal contract. */
   deploymentExecution?: 1;
   /** Version 2 also invalidates administrator credentials when the account's role changes. */
@@ -140,6 +142,9 @@ export function parsePlatformRuntimeManifest(value: unknown): PlatformRuntimeMan
   }
   if (root.images !== undefined && root.images !== 1) {
     throw new Error('Unsupported Cloudflare Images protocol.');
+  }
+  if (root.outboundPolicy !== undefined && root.outboundPolicy !== 1) {
+    throw new Error('Unsupported outbound network policy protocol.');
   }
   if (root.deploymentExecution !== undefined && root.deploymentExecution !== 1) {
     throw new Error('Unsupported deployment execution protocol.');
@@ -267,6 +272,7 @@ export function parsePlatformRuntimeManifest(value: unknown): PlatformRuntimeMan
     ...(root.securityAudits === 1 ? { securityAudits: 1 as const } : {}),
     ...(root.insights === 1 ? { insights: 1 as const } : {}),
     ...(root.images === 1 ? { images: 1 as const } : {}),
+    ...(root.outboundPolicy === 1 ? { outboundPolicy: 1 as const } : {}),
     ...(root.deploymentExecution === 1 ? { deploymentExecution: 1 as const } : {}),
     ...(assets ? { assets } : {}),
     ...(root.authenticationProtocolVersion !== undefined

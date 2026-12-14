@@ -171,6 +171,7 @@ try {
     securityAudits: 1,
     insights: 1,
     images: 1,
+    outboundPolicy: 1,
     storageLocationHint: 1,
     emailProtocolVersion: 1,
     database,
