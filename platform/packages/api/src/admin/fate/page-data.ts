@@ -221,7 +221,7 @@ export async function loadProjectDetailPage(context: AdminContext, path: string)
   const [gate, security, insights] = await Promise.all([
     loadProjectGate(context, detail.project),
     loadProjectSecurity(context, detail.project),
-    loadProjectInsights(db, context.env, detail.project),
+    loadProjectInsights(db, detail.project),
   ]);
   return {
     id: path,
@@ -536,7 +536,7 @@ export async function loadPlansPage(context: AdminContext, path: string) {
     throw new OperatorError(404, 'Plan not found.');
   }
   const planIds = data.catalog.plans.map((plan) => plan.id);
-  const insightsCaps = await loadPlanInsightsCaps(context.get('db'), context.env, planIds);
+  const insightsCaps = await loadPlanInsightsCaps(context.get('db'), planIds);
   return {
     id: path,
     ...data,
