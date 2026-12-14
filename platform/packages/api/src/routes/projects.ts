@@ -81,6 +81,7 @@ import {
   workflowScheduleLimitError,
 } from '../plans.ts';
 import { PROJECT_PERMISSION_MESSAGES } from '../project-access.ts';
+import { userActor } from '../project-audit.ts';
 import { MAX_SLUG_LENGTH, heldProjectNameMessage, projectNameError } from '../project-names.ts';
 import { encryptProjectSecret, decryptProjectSecret } from '../project-secrets.ts';
 import { ProjectRequiresNormalizationError, requireNormalizedProject } from '../project-state.ts';
@@ -3131,6 +3132,7 @@ const app = new Hono<ApiEnv>()
             encrypted.ciphertext,
             encrypted.iv,
             encrypted.keyVersion,
+            userActor(context.get('user').id, access.role),
           );
           await createResource(tx, projectId, 'hyperdrive', hyperdriveId, 'HYPERDRIVE');
         } catch (error) {
@@ -3252,6 +3254,7 @@ const app = new Hono<ApiEnv>()
             encrypted.ciphertext,
             encrypted.iv,
             encrypted.keyVersion,
+            userActor(context.get('user').id, access.role),
           );
         } catch (error) {
           throw new DatabaseUrlPersistenceError(error);
