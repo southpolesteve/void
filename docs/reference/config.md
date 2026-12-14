@@ -384,7 +384,7 @@ A Void platform honors only some of these keys. [Cloudflare Keys on a Void Platf
 - `vars` merge with [`worker.vars`](#worker), and `limits.cpu_ms` works like `worker.limits.cpu_ms`. `limits.subrequests`, Smart Placement (`placement`), `version_metadata`, and the `assets` binding name and `run_worker_first` rules apply as written, within the platform plan's limits.
 - The platform provides the Durable Objects defined in `durable-objects/`, WebSocket routes, live updates, and the sandbox, with their migrations and the sandbox's container. Other `durable_objects` bindings and `containers` stop the deploy.
 
-Keys such as `analytics_engine_datasets`, `services`, or `routes` work only with `void deploy --platform cloudflare`.
+Keys such as `analytics_engine_datasets` or `services` work only with `void deploy --platform cloudflare`. A platform deploy skips keys that only say where a direct deploy goes, such as `account_id` and `routes`, and prints the platform's equivalent.
 
 Bindings declared here are typed on `c.env` after `void prepare` or starting a dev server or build. See [Custom Binding Types](../guide/type-safety.md#custom-binding-types) for an example and RPC type overrides.
 

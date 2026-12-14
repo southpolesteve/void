@@ -41,6 +41,7 @@ import { promptForLoginToken } from './login.ts';
 import {
   findRefusedManagedCloudflareKeys,
   findUnprovidedManagedCloudflareBindings,
+  managedCloudflareNativeOnlyNotes,
   managedCloudflareRefusal,
   managedVoidConfig,
 } from './managed-cloudflare-config.ts';
@@ -327,6 +328,9 @@ async function runManagedDeploy(
         throw refusal;
       }
       const voidConfig = managedVoidConfig(authoredConfig);
+      for (const note of managedCloudflareNativeOnlyNotes(authoredConfig)) {
+        log.info(note);
+      }
       // Once packaged: entries of keys the platform provides, beyond what it binds for this app.
       function assertCloudflareBindingsProvided(manifest: DeployManifest): void {
         const unprovided = findUnprovidedManagedCloudflareBindings(voidConfig, manifest);
