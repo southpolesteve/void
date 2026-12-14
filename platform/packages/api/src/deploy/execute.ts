@@ -690,6 +690,12 @@ export async function handleManifestOnlyDeploy(context: Context<ApiEnv>): Promis
   ) {
     return capabilityUnavailable(context, 'images');
   }
+  if (
+    incomingManifest.bindings.workersAi !== undefined &&
+    !getPlatformCapabilities(context.env).ai
+  ) {
+    return capabilityUnavailable(context, 'ai');
+  }
 
   // Reject worker files for static manifest types. Without this check a
   // malformed CLI could send `workerFiles` for a `'spa'` / `'static'`
@@ -811,7 +817,13 @@ export async function handleManifestOnlyDeploy(context: Context<ApiEnv>): Promis
     | { canceling: string }
     | { conflictingFlagSecret: string }
     | { recoveryFailed: string }
-    | { cpuLimit: Readonly<{ requested: number; maximum: number }> }
+    | {
+        planLimit: Readonly<{
+          field: 'limits.cpuMs' | 'limits.subRequests';
+          requested: number;
+          maximum: number;
+        }>;
+      }
     | { missingWorkerModules: ReadonlyArray<string> };
   // Set only inside the admission transaction; read only after it commits.
   let recoveredSecurityScan: SecurityScanEnqueued | null = null;
@@ -841,10 +853,19 @@ export async function handleManifestOnlyDeploy(context: Context<ApiEnv>): Promis
           return { conflictingFlagSecret: collision.name } as const;
         }
       }
-      const requestedCpuMs = incomingManifest.limits?.cpuMs;
-      const maxCpuMs = (await resolvePlanLimits(tx, lockedAccess.owner.plan)).maxCpuMsPerRequest;
-      if (requestedCpuMs !== undefined && maxCpuMs > 0 && requestedCpuMs > maxCpuMs) {
-        return { cpuLimit: { requested: requestedCpuMs, maximum: maxCpuMs } } as const;
+      const planLimits = await resolvePlanLimits(tx, lockedAccess.owner.plan);
+      // A plan value of 0 sets no ceiling. Rollback clamps instead; see computeDispatchLimits.
+      for (const [field, requested, maximum] of [
+        ['limits.cpuMs', incomingManifest.limits?.cpuMs, planLimits.maxCpuMsPerRequest],
+        [
+          'limits.subRequests',
+          incomingManifest.limits?.subRequests,
+          planLimits.subRequestsPerInvocation,
+        ],
+      ] as const) {
+        if (requested !== undefined && maximum > 0 && requested > maximum) {
+          return { planLimit: { field, requested, maximum } } as const;
+        }
       }
       await requireNormalizedProject(tx, lockedProject);
       if (execution) {
@@ -1323,11 +1344,12 @@ export async function handleManifestOnlyDeploy(context: Context<ApiEnv>): Promis
       409,
     );
   }
-  if ('cpuLimit' in precheckResult) {
+  if ('planLimit' in precheckResult) {
+    const { field, requested, maximum } = precheckResult.planLimit;
     return context.json(
       {
         event: 'error',
-        message: `limits.cpuMs ${precheckResult.cpuLimit.requested} exceeds your plan maximum of ${precheckResult.cpuLimit.maximum}`,
+        message: `${field} ${requested} exceeds your plan maximum of ${maximum}`,
       },
       400,
     );

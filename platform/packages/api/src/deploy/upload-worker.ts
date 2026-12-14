@@ -649,7 +649,10 @@ export async function uploadDeploymentWorker(input: {
     ...customDurableBindings,
     ...sandboxBindings,
     ...liveBindings,
-    ...(completionJwt ? [{ name: 'ASSETS', type: 'assets' }] : []),
+    ...(completionJwt ? [{ name: manifest.bindings.assets ?? 'ASSETS', type: 'assets' }] : []),
+    ...(manifest.bindings.versionMetadata
+      ? [{ name: manifest.bindings.versionMetadata, type: 'version_metadata' }]
+      : []),
   ];
 
   if (!manifest.compatibilityDate) {
@@ -670,6 +673,7 @@ export async function uploadDeploymentWorker(input: {
     ...(completionJwt ? { assets: buildAssetMetadata(completionJwt, assetConfig) } : {}),
     observability: projectObservability(context.env),
     tail_consumers: [{ service: tailServiceName }],
+    ...(manifest.placement ? { placement: manifest.placement } : {}),
   };
   if (manifest.durableObjects?.bindings.length) {
     const customNames = new Set(customDurableBindings.map((binding) => binding.name));
