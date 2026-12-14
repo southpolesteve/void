@@ -1,6 +1,11 @@
 import { isVisitRangeId } from '@void/edge/visit-analytics';
 import type { VisitRangeId } from '@void/edge/visit-analytics';
-import type { AnalyticsBreakdownColumn, VisitTraffic } from './analytics-api-types.ts';
+import { INSIGHT_REPORTS } from './analytics-api-types.ts';
+import type {
+  AnalyticsBreakdownColumn,
+  InsightReportName,
+  VisitTraffic,
+} from './analytics-api-types.ts';
 import { parseSecurityArgs } from './project-security-args.ts';
 import type { ProjectSecurityArgs } from './project-security-args.ts';
 import type { SubcommandDef } from './subcommand-prompt.ts';
@@ -169,17 +174,20 @@ export type ProjectAnalyticsArgs =
       by: Array<AnalyticsBreakdownColumn>;
       /** Rows of the `--by` table. */
       limit: number;
+      /** One Insights report instead of the overview; `null` for the overview. */
+      report: InsightReportName | null;
       json: boolean;
     }
   | { subcommand: 'analytics'; action: 'on' | 'off'; projectSlug: string; json: boolean };
 
 const ANALYTICS_USAGE =
-  'project: Usage: void project analytics [on|off] [--range 24h|7d|30d|90d] [--host <host>] [--path <path>] [--traffic human|bots|all] [--by path|ua|path,ua] [--limit <n>] [--project <slug>] [--json].';
+  'project: Usage: void project analytics [on|off] [--range 24h|7d|30d|90d] [--host <host>] [--path <path>] [--traffic human|bots|all] [--report <name>] [--by path|ua|path,ua] [--limit <n>] [--project <slug>] [--json].';
 const ANALYTICS_VALUE_FLAGS = new Set([
   '--range',
   '--host',
   '--path',
   '--traffic',
+  '--report',
   '--by',
   '--limit',
   '--project',
@@ -189,6 +197,7 @@ const ANALYTICS_READ_FLAGS = new Set([
   '--host',
   '--path',
   '--traffic',
+  '--report',
   '--by',
   '--limit',
 ]);
@@ -232,6 +241,10 @@ function parseLimit(value: string, max: number): number {
     throw new Error(`project: Invalid --limit '${value}'. Use a whole number from 1 to ${max}.`);
   }
   return limit;
+}
+
+function isInsightReport(value: string): value is InsightReportName {
+  return (INSIGHT_REPORTS as ReadonlyArray<string>).includes(value);
 }
 
 function isVisitTraffic(value: string): value is VisitTraffic {
@@ -293,6 +306,22 @@ function parseAnalyticsArgs(rest: Array<string>): ProjectAnalyticsArgs {
   if (limitValue !== undefined && byValue === undefined) {
     throw new Error('project: --limit is used only with --by.');
   }
+  const reportValue = values.get('--report');
+  if (reportValue !== undefined) {
+    if (!isInsightReport(reportValue)) {
+      throw new Error(
+        `project: Invalid --report '${reportValue}'. Use one of ${INSIGHT_REPORTS.join('|')}.`,
+      );
+    }
+    if (byValue !== undefined) {
+      throw new Error('project: --report and --by cannot be used together.');
+    }
+    if (path) {
+      throw new Error(
+        'project: --path is not used with --report. Leave out --report to see one page with --path.',
+      );
+    }
+  }
   return {
     subcommand: 'analytics',
     action,
@@ -306,6 +335,7 @@ function parseAnalyticsArgs(rest: Array<string>): ProjectAnalyticsArgs {
       limitValue === undefined
         ? BREAKDOWN_DEFAULT_LIMIT
         : parseLimit(limitValue, BREAKDOWN_MAX_LIMIT),
+    report: reportValue ?? null,
     json,
   };
 }

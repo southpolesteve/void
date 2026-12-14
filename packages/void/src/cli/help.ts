@@ -921,7 +921,7 @@ const HELP_TREE = {
       },
       analytics: {
         summary:
-          'Show page views for a project hosted on a Void platform: totals, a trend line, top pages, referrers, countries, devices, browsers, and AI & bots. `--by` instead lists views per path, user agent, or both. `on` and `off` start or stop collecting page views. For a direct Cloudflare deploy it reads your zone analytics instead: page loads only, no referrers, up to 30d, and only for custom domains and zone routes. There, `--traffic human` drops only bots Cloudflare verified from the top lists, and `bots` shows only those; the human count also leaves out bots Void recognizes by user agent.',
+          'Show page views for a project hosted on a Void platform: totals, a trend line, top pages, referrers, countries, devices, browsers, and AI & bots. The platform refreshes them on a schedule (every 5 minutes to every hour) and says when; `--path` reads one page live. `--report` shows one Insights report: traffic, pages, sources, audience, bots, errors, performance or deploys. `--by` instead lists views per path, user agent, or both. `on` and `off` start or stop collecting page views. For a direct Cloudflare deploy it reads your zone analytics instead: page loads only, no referrers, up to 30d, and only for custom domains and zone routes. There, `--traffic human` drops only bots Cloudflare verified from the top lists, and `bots` shows only those; the human count also leaves out bots Void recognizes by user agent.',
         usage: [
           'void project analytics [options]',
           'void project analytics <on|off> [--project <name>] [--json]',
@@ -941,6 +941,11 @@ const HELP_TREE = {
             description: 'Top lists count human|bots|all (default: human); totals show both',
           },
           {
+            command: '--report <name>',
+            description:
+              'Show one report: traffic|pages|sources|audience|bots|errors|performance|deploys',
+          },
+          {
             command: '--by <columns>',
             description: 'List views per path|ua|path,ua instead of the report',
           },
@@ -953,6 +958,10 @@ const HELP_TREE = {
           {
             command: 'void project analytics --traffic bots',
             description: 'See which pages AI & bots read',
+          },
+          {
+            command: 'void project analytics --report errors --range 24h',
+            description: 'See 5xx and 404 rates and the failing paths',
           },
           {
             command: 'void project analytics --by path,ua --traffic all',

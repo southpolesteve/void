@@ -14,6 +14,7 @@
 import type { VisitRange, VisitRangeId } from '@void/edge/visit-analytics';
 import { storedSize } from '../cloudflare-read-budget-store.ts';
 import { analyticsStringLiteral, formatAnalyticsDate } from '../routes/usage.ts';
+import type { InsightsMeta } from './insights/report-types.ts';
 
 export type VisitTraffic = 'human' | 'bots' | 'all';
 
@@ -245,8 +246,11 @@ export interface VisitBotLabel {
   views: number;
 }
 
-/** `GET /projects/:id/analytics`. */
-export interface ProjectAnalyticsBody {
+/**
+ * `GET /projects/:id/analytics`. Without `path` it is built from the Insights rollups
+ * and also carries the `InsightsMeta` fields; with `path` it is the live read, as before.
+ */
+export interface ProjectAnalyticsBody extends Partial<InsightsMeta> {
   projectId: string;
   range: VisitRangeId;
   from: string;
@@ -290,7 +294,7 @@ export interface ProjectAnalyticsBody {
    * `host: ''` is a direct visit or an unknown referrer. `null` when referrers
    * are not recorded (`pathsHidden`).
    */
-  referrers: Array<{ host: string; views: number }> | null;
+  referrers: Array<{ host: string; views: number; visits?: number }> | null;
   countries: Array<{ code: string; views: number }>;
   devices: Array<{ device: string; views: number }>;
   browsers: Array<{ browser: string; views: number }>;
