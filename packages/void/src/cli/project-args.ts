@@ -6,6 +6,8 @@ import type {
   InsightReportName,
   VisitTraffic,
 } from './analytics-api-types.ts';
+import { parseReportsArgs } from './project-reports-args.ts';
+import type { ProjectReportsArgs } from './project-reports-args.ts';
 import { parseSecurityArgs } from './project-security-args.ts';
 import type { ProjectSecurityArgs } from './project-security-args.ts';
 import type { SubcommandDef } from './subcommand-prompt.ts';
@@ -48,6 +50,11 @@ export const projectSubcommands: Array<SubcommandDef> = [
     name: 'analytics',
     hint: 'on | off',
     description: 'Show page views, top pages, referrers, and AI & bot traffic',
+  },
+  {
+    name: 'reports',
+    hint: 'list | show | create | edit | check | preview | submit | pause | resume | delete | export',
+    description: 'Save SQL reports over request data and run them on a schedule',
   },
   {
     name: 'requests',
@@ -347,6 +354,7 @@ export type ProjectArgs =
   | ProjectZeroTrustArgs
   | ProjectSecurityArgs
   | ProjectAnalyticsArgs
+  | ProjectReportsArgs
   | { subcommand: 'team'; action: '' }
   | {
       subcommand: 'team';
@@ -521,6 +529,10 @@ export function parseProjectArgs(args: Array<string>): ProjectArgs {
     return parseAnalyticsArgs(rest);
   }
 
+  if (subcommand === 'reports') {
+    return parseReportsArgs(rest);
+  }
+
   if (subcommand === 'requests') {
     let status = '';
     let range = '1h';
@@ -635,7 +647,7 @@ export function parseProjectArgs(args: Array<string>): ProjectArgs {
   }
 
   throw new Error(
-    'project: Usage: void project <status|link|list|team|token|zero-trust|security|logs|analytics|requests|rollback|preview|cancel|delete|purge-cache>.',
+    'project: Usage: void project <status|link|list|team|token|zero-trust|security|logs|analytics|reports|requests|rollback|preview|cancel|delete|purge-cache>.',
   );
 }
 

@@ -660,6 +660,6 @@ describe('parseProjectArgs analytics', () => {
   it('is offered in the interactive project list with its on/off hint', () => {
     const entry = projectSubcommands.find((item) => item.name === 'analytics');
     expect(entry).toMatchObject({ hint: 'on | off' });
-    expect(() => parseProjectArgs(['nope'])).toThrow('logs|analytics|requests');
+    expect(() => parseProjectArgs(['nope'])).toThrow('logs|analytics|reports|requests');
   });
 });

@@ -685,6 +685,10 @@ const HELP_TREE = {
         description: 'Show page views, top pages, referrers, and AI & bot traffic',
       },
       {
+        command: 'reports <command>',
+        description: 'Save SQL reports over request data and run them on a schedule',
+      },
+      {
         command: 'requests',
         description: 'Show recent requests (status, timing, path, user agent)',
       },
@@ -969,6 +973,51 @@ const HELP_TREE = {
           },
           { command: 'void project analytics off', description: 'Stop collecting page views' },
         ],
+      },
+      reports: {
+        summary:
+          'Save SQL reports over the request data of a project hosted on a Void platform, and run them on a schedule. A report is one SELECT over the requests table, written in Void SQL; the platform adds the project and time window. Save it as a draft, preview it (at most 100 rows, counted toward an hourly limit), then submit it. The platform estimates its cost, then starts it or asks an administrator to approve it. Results are kept 91 days.',
+        usage: ['void project reports <command> [<name>] [options]'],
+        commands: helpRows([
+          ['list', 'List reports, their state and last result, and the plan limits'],
+          ['show <name>', 'Show the SQL, the schedule, the estimate and the latest result'],
+          ['create <name> --file <query.sql>', 'Save a new report as a draft'],
+          ['edit <name>', 'Save a new draft (--file, --tier, --window) or rename it (--rename)'],
+          [
+            'check --file <query.sql>',
+            'Compile the SQL and list its columns, without reading data',
+          ],
+          ['preview <name>', 'Run the draft once over a short window (default 1h, up to 24h)'],
+          ['submit <name>', 'Ask the platform to run the draft on its schedule'],
+          ['pause <name>', 'Stop the scheduled runs'],
+          ['resume <name>', 'Start the scheduled runs again'],
+          ['delete <name> --yes', 'Delete the report and its stored results'],
+          ['export <name>', 'Print the latest result as CSV or JSON'],
+        ]),
+        options: helpRows([
+          ['--file <path>', 'create, edit, check: the .sql file (at most 8 KiB)'],
+          ['--tier <tier>', 'create, edit: run every 5m, 15m, 30m, 1h or 1d (default: 1h)'],
+          [
+            '--window <window>',
+            'create, edit: rows of the last 7d (default) up to 90d; preview: 1h to 24h',
+          ],
+          ['--rename <name>', 'edit: the new report name'],
+          ['--format <format>', 'export: csv (default) or json'],
+          ['--out <path>', 'export: write the file instead of printing it'],
+          ['--run <id>', 'export: one run instead of the latest result'],
+          ['--yes', 'delete: delete without asking'],
+          ['--project <name>', 'Project name override'],
+          ['--json', 'Print machine-readable output'],
+        ]),
+        examples: helpRows([
+          ['void project reports create agent-files --file agent-files.sql', 'Save a draft'],
+          ['void project reports preview agent-files', 'Run it once over the last hour'],
+          ['void project reports submit agent-files', 'Run it every hour'],
+          [
+            'void project reports export agent-files --out agent-files.csv',
+            'Save the latest result',
+          ],
+        ]),
       },
       requests: {
         summary:
