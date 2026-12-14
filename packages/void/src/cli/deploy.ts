@@ -42,6 +42,7 @@ import {
   findRefusedManagedCloudflareKeys,
   findUnprovidedManagedCloudflareBindings,
   managedCloudflareRefusal,
+  managedVoidConfig,
 } from './managed-cloudflare-config.ts';
 import { migrateLegacyVoidConfig } from './migrate.ts';
 import { listPlatformConnections } from './platform-registry.ts';
@@ -311,20 +312,21 @@ async function runManagedDeploy(
       }
 
       // Resolve the app type: void.config.ts > CLI flags > auto-detection.
-      const voidConfig = readConfig(root);
+      const authoredConfig = readConfig(root);
       cliLog.info('config_resolved', {
-        target: voidConfig.target,
-        appType: voidConfig.inference?.appType,
-        output: voidConfig.output,
+        target: authoredConfig.target,
+        appType: authoredConfig.inference?.appType,
+        output: authoredConfig.output,
       });
       // Before the build: the platform cannot honor these keys, so the deploy would ship
       // with their bindings undefined.
-      const refused = findRefusedManagedCloudflareKeys(voidConfig);
+      const refused = findRefusedManagedCloudflareKeys(authoredConfig);
       const refusal = managedCloudflareRefusal(refused);
       if (refusal) {
         cliLog.info('managed_cloudflare_settings_refused', { settings: refused.join(', ') });
         throw refusal;
       }
+      const voidConfig = managedVoidConfig(authoredConfig);
       // Once packaged: entries of keys the platform provides, beyond what it binds for this app.
       function assertCloudflareBindingsProvided(manifest: DeployManifest): void {
         const unprovided = findUnprovidedManagedCloudflareBindings(voidConfig, manifest);

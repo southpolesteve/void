@@ -11,12 +11,100 @@ export const MANAGED_CLOUDFLARE_SUPPORT_DOCS =
  * config, so `void deploy` checks it before building.
  */
 export function findRefusedManagedCloudflareKeys(config: VoidConfig): Array<string> {
-  return Object.entries(config.cloudflare ?? {})
-    .filter(
-      ([key, value]) =>
-        value !== undefined && managedCloudflareKeySupport(key).status === 'refused',
-    )
-    .map(([key]) => `cloudflare.${key}`);
+  const refused: Array<string> = [];
+  for (const [key, value] of Object.entries(config.cloudflare ?? {})) {
+    if (value === undefined) {
+      continue;
+    }
+    const { status, fields } = managedCloudflareKeySupport(key);
+    if (status === 'refused') {
+      refused.push(`cloudflare.${key}`);
+    } else if (fields && isRecord(value)) {
+      for (const [field, fieldValue] of Object.entries(value)) {
+        if (fieldValue !== undefined && !fields.includes(field)) {
+          refused.push(`cloudflare.${key}.${field}`);
+        }
+      }
+    }
+  }
+  return refused;
+}
+
+/**
+ * The config a Void platform deploy builds from: `cloudflare.vars` merged into `worker.vars`
+ * and `cloudflare.limits.cpu_ms` read as `worker.limits.cpu_ms`, so every managed path reads
+ * one place. A name set differently in both is an error rather than a silent winner.
+ */
+export function managedVoidConfig(config: VoidConfig): VoidConfig {
+  const vars = config.cloudflare?.vars;
+  const limits = config.cloudflare?.limits;
+  if (vars === undefined && limits === undefined) {
+    return config;
+  }
+  const worker = { ...config.worker };
+  if (vars !== undefined) {
+    if (!isRecord(vars)) {
+      throw new Error('deploy: cloudflare.vars in void.config.ts must be an object.');
+    }
+    const merged = { ...worker.vars };
+    for (const [name, value] of Object.entries(vars)) {
+      if (typeof value !== 'string') {
+        throw new Error(
+          `deploy: Void platforms take only string variables, so cloudflare.vars.${name} must be a string.`,
+        );
+      }
+      if (merged[name] !== undefined && merged[name] !== value) {
+        throw new Error(
+          `deploy: cloudflare.vars.${name} and worker.vars.${name} differ in void.config.ts. Keep one.`,
+        );
+      }
+      merged[name] = value;
+    }
+    worker.vars = merged;
+  }
+  if (limits !== undefined) {
+    if (!isRecord(limits)) {
+      throw new Error('deploy: cloudflare.limits in void.config.ts must be an object.');
+    }
+    for (const field of ['cpu_ms', 'subrequests'] as const) {
+      const value = limits[field];
+      if (
+        value !== undefined &&
+        (typeof value !== 'number' || !Number.isInteger(value) || value < 1)
+      ) {
+        throw new Error(
+          `deploy: cloudflare.limits.${field} in void.config.ts must be a positive integer.`,
+        );
+      }
+    }
+    if (typeof limits.cpu_ms === 'number') {
+      if (worker.limits?.cpu_ms !== undefined && worker.limits.cpu_ms !== limits.cpu_ms) {
+        throw new Error(
+          'deploy: cloudflare.limits.cpu_ms and worker.limits.cpu_ms differ in void.config.ts. Keep one.',
+        );
+      }
+      worker.limits = { ...worker.limits, cpu_ms: limits.cpu_ms };
+    }
+  }
+  return { ...config, worker };
+}
+
+/**
+ * The settings in `cloudflare` that need a platform accepting manifest v10, so `void deploy`
+ * can check before building.
+ */
+export function findManagedWorkerSettings(config: VoidConfig): Array<string> {
+  const { placement, version_metadata, limits, assets, ai } = config.cloudflare ?? {};
+  return [
+    placement !== undefined && 'cloudflare.placement',
+    version_metadata !== undefined && 'cloudflare.version_metadata',
+    isRecord(limits) && limits.subrequests !== undefined && 'cloudflare.limits.subrequests',
+    isRecord(assets) &&
+      typeof assets.binding === 'string' &&
+      assets.binding !== 'ASSETS' &&
+      'cloudflare.assets.binding',
+    isRecord(ai) && typeof ai.binding === 'string' && 'cloudflare.ai',
+  ].filter((setting): setting is string => typeof setting === 'string');
 }
 
 /** The authored entries of a binding array that name a binding in `field`. */
@@ -45,6 +133,11 @@ export function findUnprovidedManagedCloudflareBindings(
     ['r2_buckets', bindings.r2 ?? []],
     ['hyperdrive', bindings.hyperdrive ?? []],
   ]);
+  const proxiedNames = new Map([
+    ['browser', bindings.browser],
+    ['images', bindings.images],
+    ['ai', bindings.workersAi],
+  ]);
   const unprovided: Array<string> = [];
   for (const [key, value] of Object.entries(config.cloudflare ?? {})) {
     const deployedNames = names.get(key);
@@ -56,10 +149,10 @@ export function findUnprovidedManagedCloudflareBindings(
       }
     }
     if (
-      (key === 'browser' || key === 'images') &&
+      proxiedNames.has(key) &&
       isRecord(value) &&
       typeof value.binding === 'string' &&
-      value.binding !== bindings[key]
+      value.binding !== proxiedNames.get(key)
     ) {
       unprovided.push(`cloudflare.${key} binding ${value.binding}`);
     }
@@ -104,12 +197,6 @@ export function managedCloudflareRefusal(settings: ReadonlyArray<string>): Error
   const lines = [
     `Void platforms don't support ${settings.join(', ')} in void.config.ts. These settings work with \`void deploy --platform cloudflare\`. Remove them to deploy to a Void platform.`,
   ];
-  if (settings.includes('cloudflare.vars')) {
-    lines.push('Move cloudflare.vars to worker.vars to use them on both.');
-  }
-  if (settings.includes('cloudflare.ai')) {
-    lines.push('Use void/ai for Workers AI on a Void platform.');
-  }
   if (
     settings.some((setting) =>
       /^cloudflare\.(d1_databases|kv_namespaces|r2_buckets) /.test(setting),
